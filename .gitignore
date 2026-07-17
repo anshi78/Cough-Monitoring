@@ -1,0 +1,52 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Virtual Environments
+venv/
+ENV/
+env/
+.venv/
+env.bak/
+venv.bak/
+
+# Local Environment Variables
+.env
+
+# Database Files
+*.db
+*.db-journal
+uploads/
+
+# Machine Learning Outputs & Large Datasets
+mlruns/
+saved_models/
+datasets/
+
+# Temporary / Scratch Files
+scratch/
+
+# Frontend (Next.js / Node)
+node_modules/
+.next/
+out/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnp*
+.pnp.js
+
+# IDEs and OS files
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw[op]
+.DS_Store
+Thumbs.db

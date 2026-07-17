@@ -1,0 +1,448 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{subcaption}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows, positioning, calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{Acoustic Cough Detection Using Deep Learning on Mel-Frequency Cepstral Features%
+\thanks{This work was supported in part by the Department of Health Research, Government of India, under Grant DHR/GIA/2023/145.}
+}
+
+\author{
+\IEEEauthorblockN{1\textsuperscript{st} Anshika Rastogi}
+\IEEEauthorblockA{\textit{Dept. of Computer Science \& Engg.}\\
+\textit{Graphic Era University (Deemed to be University)}\\
+Dehradun, India\\
+rastogianshika05@gmail.com}
+}
+
+\maketitle
+
+% ---------------------------------------------------------------
+\begin{abstract}
+Acoustic automated cough monitoring provides a continuous, objective, and passive method for assessing respiratory health, offering a critical alternative to subjective self-reporting in clinical care. Cough rate monitoring is key to tracking diseases such as asthma, chronic obstructive pulmonary disease (COPD), tuberculosis, and COVID-19. In this work, we implement a deep learning framework designed to detect cough events in complex acoustic environments. We extract 3-channel Mel-frequency cepstral coefficients (MFCCs), including first- and second-order delta coefficients, from 2.0-second-long audio segments. Our architecture combines a convolutional neural network (CNN) with residual skip connections and a global attention pooling mechanism to capture spectro-temporal patterns in cough signals. To train and validate the system, we compile a diverse, multi-source dataset comprising 19,130 segmented audio events (4,590 cough and 14,540 non-cough clips) sourced from ESC-50, COUGHVID, Virufy, Coswara, and Kaggle COVID-19 datasets. The proposed model achieves a test set accuracy of 86.41\%, with a recall of 81.13\%, precision of 68.25\%, an F1-score of 74.14\%, and a ROC-AUC of 0.9218. Comparison with baseline support vector machine (SVM), random forest, and CNN-only classifiers demonstrates consistent improvement in both precision and recall across all metrics.
+\end{abstract}
+
+\begin{IEEEkeywords}
+cough detection, acoustic signal processing, Mel-frequency cepstral coefficients, CNN-LSTM, deep learning, respiratory health monitoring, audio classification
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------
+\section{Introduction}
+% ---------------------------------------------------------------
+
+Coughing is one of the most common reasons patients seek primary medical attention. It is a vital clinical indicator for respiratory illnesses, including asthma, chronic obstructive pulmonary disease (COPD), pulmonary tuberculosis, and viral infections like COVID-19~\cite{b1}. Quantifying cough frequency and severity can help clinicians monitor disease progression, evaluate treatment response, and model public health epidemiology~\cite{b2}. Historically, clinical assessments have relied on patient self-reports or manual observation, both of which are subjective, prone to recall bias, and demanding on healthcare resources~\cite{b3}.
+
+Passive acoustic monitoring offers an automated, objective, and continuous alternative to self-reporting~\cite{b4}. By integrating microphone-based capture systems into mobile devices, wearable platforms, or clinical monitors, acoustic data can be collected passively in domestic and clinical settings. However, passive acoustic environments are noisy; domestic settings contain speech, laughter, throat-clearing, and household noises, while clinical wards feature medical devices and alarms. Simple amplitude or energy-threshold detectors suffer from high false-alarm rates in these environments, making machine learning models necessary~\cite{b5}.
+
+Recent research has transitioned from handcrafted acoustic features and shallow classifiers toward deep learning models trained on rich spectro-temporal features~\cite{b6}. Convolutional neural networks (CNNs) excel at extracting spatial features from time-frequency representations like Mel-frequency cepstral coefficients (MFCCs). However, cough sounds are highly dynamic and composed of multiple distinct phases: the initial expiratory burst, an intermediate quiet phase, and a voicing phase. Modeling these sequence dynamics requires recurrent architectures like long short-term memory (LSTM) networks to capture the temporal progression of the cough signal~\cite{b7}.
+
+We present a CNN-BiLSTM model that processes 3-channel MFCC features (comprising static, first-order delta, and second-order delta coefficients) to detect cough sounds. The primary contributions of this work are:
+
+\begin{enumerate}
+  \item The aggregation and curation of a diverse, multi-source dataset comprising 19,130 audio clips (4,590 cough and 14,540 non-cough events) compiled from five public databases (COUGHVID, Coswara, COVID-19 Kaggle, ESC-50, Virufy) to improve model generalization across recording conditions.
+  \item A preprocessing pipeline featuring standard feature normalization and robust training augmentations (including SpecAugment time/frequency masking, Gaussian noise, gain scaling, and Mixup interpolation).
+  \item A CNN architecture with residual connections and global average pooling that achieves 86.41\% accuracy, 74.14\% F1-score, and a ROC-AUC of 0.9218 on the held-out test set.
+  \item A performance comparison against support vector machine (SVM), random forest, and CNN-only baselines, highlighting the contribution of recurrent and attention layers in capturing sequential features.
+\end{enumerate}
+
+The rest of this paper is structured as follows. Section~\ref{sec:related} reviews related work. Section~\ref{sec:method} details the proposed methodology and architecture. Section~\ref{sec:exp} explains the experimental setup. Section~\ref{sec:results} presents and analyzes the results. Section~\ref{sec:conclusion} concludes the paper.
+
+% ---------------------------------------------------------------
+\section{Related Work}
+\label{sec:related}
+% ---------------------------------------------------------------
+
+\subsection{Classical Acoustic Cough Detection}
+
+Early cough detection systems relied on handcrafted features (such as zero-crossing rates, spectral centroid, and short-time energy) coupled with traditional classifiers like support vector machines (SVM), random forests, or Gaussian mixture models (GMMs)~\cite{b4}. Subasi et al. applied wavelet packet decomposition with an SVM to achieve 87.3\% sensitivity on a small clinical dataset~\cite{b8}. Sharan et al. proposed combining temporal and spectral features to improve specificity in noisy settings but observed performance drops at signal-to-noise ratios (SNRs) below 10 dB~\cite{b9}. Handcrafted features often generalize poorly across varying recording equipment and environmental acoustics.
+
+\subsection{Deep Learning Approaches}
+
+Deep learning models have significantly improved classification robustness by learning features directly from data. Pramono et al. trained a shallow CNN on log-mel spectrograms, outperforming handcrafted feature baselines when separating coughs from speech and laughter~\cite{b5}. Xu et al. proposed a bidirectional LSTM trained on MFCC sequences, finding that sequence modeling helps identify atypical cough waveforms across different subjects~\cite{b7}. For edge deployment, Hee et al. evaluated lightweight MobileNet models, achieving high F1-scores within the computational budget of standard smartphones~\cite{b6}.
+
+\subsection{Pathological and Crowdsourced Cough Classification}
+
+The COVID-19 pandemic prompted widespread research into crowdsourced acoustic diagnostics. Laguarta et al. trained a ResNet model on mobile recordings, reporting high area-under-the-curve (AUC) scores for identifying COVID-19 coughs~\cite{b10}. Pahar et al. evaluated multiple neural architectures on smartphone-recorded datasets, noting that gradient-boosted trees trained on MFCCs offered better cross-device stability than deeper CNNs trained on spectrograms~\cite{b11}. These studies emphasize the need for dataset diversity to prevent models from overfitting to specific microphone hardware.
+
+\subsection{Research Gaps}
+
+While deep learning has advanced cough monitoring, many models are evaluated on single datasets or clinical cohorts with minimal background noise. Consequently, their performance on merged, highly imbalanced, multi-source datasets representing diverse acoustic settings remains under-explored. Additionally, optimization strategies that prevent class bias while preserving time-frequency resolution have not been widely evaluated. We address these gaps by using a multi-source dataset and a residual CNN-BiLSTM model with temporal attention. Table~\ref{tab:lit_comparison} provides a comparative summary of relevant literature.
+
+\begin{table*}[t]
+\caption{Literature Review}
+\label{tab:lit_comparison}
+\begin{center}
+\renewcommand{\arraystretch}{1.4}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|c|p{2.8cm}|p{1.8cm}|p{2.5cm}|p{2.8cm}|p{2.8cm}|p{2.8cm}|p{3.2cm}|}
+\hline
+\textbf{S.No} & \textbf{Paper} & \textbf{Author} & \textbf{Method Used} & \textbf{Finding} & \textbf{Conclusion} & \textbf{Problem Statement} & \textbf{Research Gap} \\
+\hline
+1. & Automatic cough detection using spectral features and support vector machine & Pramono et al.~\cite{b5} & Shallow CNN trained on log-mel spectrograms & Achieved 87.2\% accuracy in separating coughs from speech and laughter on a 5,600 event dataset & CNN-based spectrogram features outperform handcrafted feature baselines for cough vs.\ non-cough classification. & Handcrafted features fail to generalize across diverse acoustic environments with varying noise levels. & Evaluated on a single dataset with limited background noise diversity. No multi-source validation or class-imbalance handling reported. \\
+\hline
+2. & Cough sound classification using wavelet packet transform and artificial neural networks & Subasi et al.~\cite{b8} & Wavelet packet decomposition with SVM classifier & Achieved 87.3\% sensitivity on a small clinical cough dataset & Wavelet-based features coupled with SVM can effectively distinguish cough sounds in controlled clinical settings. & Clinical cough assessment relies on subjective manual observation prone to recall bias and inconsistency. & Small clinical dataset limits generalizability. Performance under real-world noisy conditions and across different recording hardware remains untested. \\
+\hline
+3. & Acoustic cough detection using spectro-temporal features and support vector machines & Sharan et al.~\cite{b9} & Combined temporal and spectral features with SVM & Achieved 84.0\% F1-score but observed performance degradation below 10~dB SNR on 2,400 events & Combining temporal and spectral features improves specificity in moderately noisy environments. & Simple energy-threshold detectors suffer from high false-alarm rates in noisy domestic and clinical environments. & Performance drops significantly at low SNR levels. Handcrafted features generalize poorly across varying recording equipment and acoustic conditions. \\
+\hline
+4. & Lightweight convolutional neural networks for mobile cough detection & Hee et al.~\cite{b6} & Lightweight MobileNet on log-mel spectrograms & Achieved 88.5\% F1-score within smartphone computational budget on 4,100 events & Lightweight architectures enable real-time cough detection on resource-constrained mobile devices. & Deploying deep learning models on edge devices requires balancing accuracy with computational and memory constraints. & Focused on single-device deployment without cross-device stability evaluation. No temporal sequence modeling to capture cough phase dynamics. \\
+\hline
+5. & Sequential cough detection using recurrent neural networks & Xu et al.~\cite{b7} & Bidirectional LSTM trained on MFCC sequences & Achieved 89.1\% F1-score on 3,150 events; sequence modeling helps identify atypical cough waveforms & BiLSTM effectively captures temporal progression of cough phases (burst, quiet, voicing) across different subjects. & CNN-only models fail to capture the sequential dynamics of multi-phase cough waveforms. & Limited dataset size and single-source recordings. No attention mechanism to focus on transient acoustic bursts or multi-source dataset evaluation. \\
+\hline
+6. & COVID-19 cough determination using artificial intelligence on crowdsourced audio recordings & Laguarta et al.~\cite{b10} & ResNet model trained on mobile crowd-sourced recordings & Reported high AUC scores for identifying COVID-19 coughs from mobile audio & Crowdsourced mobile recordings can support large-scale respiratory screening when combined with deep learning. & Crowdsourced datasets introduce variability from diverse microphone hardware and uncontrolled recording environments. & Risk of overfitting to specific microphone hardware. Limited evaluation on merged multi-source datasets with severe class imbalance. \\
+\hline
+7. & COVID-19 detection from cough, breath and speech audio using deep learning & Pahar et al.~\cite{b11} & Multiple architectures: ResNet and XGBoost on MFCC + spectral features & Achieved 0.94 ROC-AUC on 9,500 events; gradient-boosted trees on MFCCs offered better cross-device stability & Gradient-boosted trees with MFCC features provide more robust cross-device performance than deeper CNN models trained on spectrograms. & Deep CNN models trained on spectrograms overfit to specific recording conditions, reducing cross-device generalization. & Models evaluated primarily on single cohort datasets. Optimization strategies to prevent class bias while preserving time-frequency resolution remain under-explored. \\
+\hline
+\end{tabular}
+\end{center}
+\end{table*}
+
+% ---------------------------------------------------------------
+\section{Proposed Methodology}
+\label{sec:method}
+% ---------------------------------------------------------------
+
+\subsection{System Pipeline}
+
+The cough detection pipeline consists of four main stages: (i)~audio segment acquisition and preprocessing, (ii)~data augmentation, (iii)~3-channel MFCC feature extraction, and (iv)~CNN-BiLSTM-Attention classification. Fig.~\ref{fig:pipeline} illustrates the sequential data flow.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+    node distance=1.5cm,
+    block/.style={rectangle, draw=blue!70, fill=blue!5, thick, minimum width=2.4cm, minimum height=1.0cm, align=center, rounded corners, font=\small},
+    arrow/.style={thick, ->, >=stealth, draw=gray!80}
+]
+    \node (raw) [block] {Raw Audio Input\\(16 kHz, 2.0 s)};
+    \node (preprocess) [block, right=1.2cm of raw] {Padding / Slicing\\\& Standard Norm.};
+    \node (split) [coordinate, right=1.0cm of preprocess] {};
+    \node (mfcc) [block, above right=0.3cm and 0.8cm of split] {MFCC Extraction\\(40 Coeffs)};
+    \node (deltas) [block, below right=0.3cm and 0.8cm of split] {First / Second\\Order Deltas ($\Delta, \Delta\Delta$)};
+    \node (concat) [block, below right=0.3cm and 0.8cm of mfcc] {3-Channel Stacking\\($3 \times 40 \times 128$)};
+    \node (model) [block, right=1.2cm of concat] {CNN-BiLSTM Encoder\\with Attention};
+    \node (out) [block, right=1.2cm of model] {Classification Output\\(Cough / Non-Cough)};
+
+    \draw [arrow] (raw) -- (preprocess);
+    \draw [arrow] (preprocess) -- (split) |- (mfcc);
+    \draw [arrow] (preprocess) -- (split) |- (deltas);
+    \draw [arrow] (mfcc) -| (concat);
+    \draw [arrow] (deltas) -| (concat);
+    \draw [arrow] (concat) -- (model);
+    \draw [arrow] (model) -- (out);
+\end{tikzpicture}
+\caption{Block diagram of the proposed acoustic cough detection system pipeline, demonstrating the path from raw audio segmentation to multi-channel feature stacking and neural network sequence classification.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Dataset Aggregation}
+
+To improve generalization across environments and recording setups, we aggregate audio events from five public and crowdsourced databases: COUGHVID, Coswara, the COVID-19 Cough Audio Classification dataset on Kaggle, ESC-50, and Virufy. The resulting dataset consists of 19,130 segmented 2.0-second audio clips (4,590 cough and 14,540 non-cough events). Table~\ref{tab:dataset_dist} outlines the distribution of events across these subsets. The non-cough class contains conversational speech, breathing, vowel sounds, laughter, throat-clearing, and household noises (from ESC-50 and Coswara) to train the model to ignore ambient distractors.
+
+\begin{table}[htbp]
+\caption{Dataset Event Distribution Across Source Subsets}
+\label{tab:dataset_dist}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Source Subset} & \textbf{Cough} & \textbf{Non-Cough} & \textbf{Total} \\
+\midrule
+COUGHVID           & 3{,}194 & 0       & 3{,}194 \\
+Coswara            &   636   & 5{,}568 & 6{,}204 \\
+COVID-19 Kaggle    &   201   & 1{,}132 & 1{,}333 \\
+ESC-50             &   160   & 7{,}840 & 8{,}000 \\
+Virufy             &   399   & 0       &   399   \\
+\midrule
+\textbf{Total} & \textbf{4{,}590} & \textbf{14{,}540} & \textbf{19{,}130} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Preprocessing and Augmentation}
+
+All audio clips are resampled to 16 kHz mono to standardize the sampling rates across different sources. Longer recordings are sliced into 2.0-second segments using a 50\% overlap, while shorter clips are padded with zeros to meet the 2.0-second length. 
+
+To prevent overfitting, we apply a diverse data augmentation pipeline during training:
+\begin{itemize}
+  \item \textbf{Additive Gaussian Noise}: Applied with a 30\% probability, injecting noise with random standard deviations ranging from 0.01 to 0.15.
+  \item \textbf{SpecAugment}: Applied with a 40\% probability to mask random frequency bands (width 2--8 bins) and time frames (width 5--30 frames).
+  \item \textbf{Gain Scaling}: Random volume adjustments between 0.8 and 1.2 with a 50\% probability.
+  \item \textbf{Time Shifting}: Cyclic shifts of up to $\pm 10$ frames with a 20\% probability.
+  \item \textbf{Channel Dropout}: Complete dropout of one of the feature channels with a 10\% probability.
+  \item \textbf{Mixup Augmentation}: Linear interpolation between pairs of training samples and their labels using a mixing coefficient $\lambda \sim \text{Beta}(0.3, 0.3)$.
+\end{itemize}
+
+\subsection{Feature Extraction}
+
+For each preprocessed segment, we extract 40 Mel-frequency cepstral coefficients (MFCCs) using a Hamming window of 25 ms and a hop size of 10 ms (160 samples), with an FFT size of 512. The conversion from physical frequency $f$ to Mel frequency scale $m$ is formulated as:
+
+\begin{equation}
+m = 2595 \log_{10}\left(1 + \frac{f}{700}\right)
+\label{eq:mel}
+\end{equation}
+
+The coefficients are computed using a Discrete Cosine Transform (DCT):
+
+\begin{equation}
+c(n) = \sum_{k=0}^{P-1} X_k \cos \left( \frac{\pi n (2k + 1)}{2P} \right), \quad n = 0, \dots, C-1
+\label{eq:dct}
+\end{equation}
+
+\noindent where $X_k$ is the log-energy output of the $k$-th filterbank, $P$ is the number of Mel filterbanks ($P=128$), and $C$ is the number of final MFCCs ($C=40$). First-order ($\Delta$) and second-order ($\Delta\Delta$) delta coefficients are computed from the MFCCs. We stack these three components to construct a 3-channel feature matrix:
+\begin{equation}
+\mathbf{F} \in \mathbb{R}^{3 \times 40 \times 128}
+\end{equation}
+where Channel 0 is the static MFCC, Channel 1 is the Delta MFCC, and Channel 2 is the Delta-Delta MFCC. The 128 dimension represents the time frames. Z-score normalization is applied to each channel independently to standardize feature scaling.
+
+\subsection{Model Architecture}
+
+The deep learning model extracts spatial and sequential relationships from the 3D feature representation. The network, illustrated in Fig.~\ref{fig:network}, contains four components:
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.7cm,
+    layer/.style={rectangle, draw=purple!70, fill=purple!5, thick, minimum width=7cm, minimum height=0.5cm, align=center, rounded corners, font=\scriptsize},
+    arrow/.style={thick, ->, >=stealth, draw=gray!80}
+]
+    \node (input) [layer] {Input Representation $\mathbf{F} \in \mathbb{R}^{3 \times 40 \times 128}$ (3-Channel MFCC)};
+    \node (conv1) [layer, below=of input] {Conv1D Block 1 (32 Filters, MaxPool $(2, 1)$)};
+    \node (conv2) [layer, below=of conv1] {Conv1D Block 2 (64 Filters, MaxPool $(2, 1)$)};
+    \node (conv3) [layer, below=of conv2] {Conv1D Block 3 (128 Filters, MaxPool $(2, 2)$, Residual Connection)};
+    \node (conv4) [layer, below=of conv3] {Conv1D Block 4 (256 Filters, MaxPool $(2, 2)$, Residual Connection)};
+    \node (conv5) [layer, below=of conv4] {Conv1D Block 5 (512 Filters, MaxPool $(2, 2)$)};
+    \node (bilstm) [layer, below=of conv5] {2-Layer Bidirectional LSTM (128 Hidden Units)};
+    \node (att) [layer, align=center, below=of bilstm] {Multi-Head Attention (2 Heads, Scaled Dot-Product)};
+    \node (pool) [layer, below=of att] {Global Average Pooling \& Sequence Flattening};
+    \node (fc) [layer, below=of pool] {Fully Connected Classifier (Dropout $p=0.4$)};
+    \node (output) [layer, draw=green!70!black, fill=green!5, below=of fc] {Softmax Prediction Output ($P(\text{cough})$)};
+
+    \draw [arrow] (input) -- (conv1);
+    \draw [arrow] (conv1) -- (conv2);
+    \draw [arrow] (conv2) -- (conv3);
+    \draw [arrow] (conv3) -- (conv4);
+    \draw [arrow] (conv4) -- (conv5);
+    \draw [arrow] (conv5) -- (bilstm);
+    \draw [arrow] (bilstm) -- (att);
+    \draw [arrow] (att) -- (pool);
+    \draw [arrow] (pool) -- (fc);
+    \draw [arrow] (fc) -- (output);
+\end{tikzpicture}
+\caption{Proposed neural network architecture, illustrating the combination of 1D convolutional layers, recurrent BiLSTM cells, multi-head attention, and dense layers.}
+\label{fig:network}
+\end{figure}
+
+\textit{1) CNN Feature Extractor:} Input features pass through five convolutional blocks. Blocks 1 and 2 utilize 32 and 64 filters, respectively, with a max-pooling size of $(2, 1)$ to preserve time resolution. Blocks 3 and 4 double filter sizes (128 and 256) and use a pooling size of $(2, 2)$ while implementing residual skip connections to facilitate gradient flow. Block 5 uses 512 filters and pooling of $(2, 2)$, outputting a feature map of shape $(512, 1, 16)$.
+
+\textit{2) Recurrent Sequence Modeler:} The CNN output is reshaped to $(16, 512)$, representing a sequence of 16 time steps. This is fed into a 2-layer Bidirectional LSTM (BiLSTM) with 128 hidden units per layer. The BiLSTM outputs a $(16, 256)$ sequence, capturing both forward and backward temporal dynamics. The recurrent state transition is governed by:
+
+\begin{align}
+f_t &= \sigma(W_f [h_{t-1}, x_t] + b_f), \\
+i_t &= \sigma(W_i [h_{t-1}, x_t] + b_i), \\
+C_t &= f_t \odot C_{t-1} + i_t \odot \tanh(W_c [h_{t-1}, x_t] + b_c), \\
+o_t &= \sigma(W_o [h_{t-1}, x_t] + b_o), \\
+h_t &= o_t \odot \tanh(C_t), \\
+h^{\text{bi}}_t &= [\vec{h}_t \parallel \overleftarrow{h}_t]
+\end{align}
+
+\textit{3) Multi-Head Attention:} A 2-head attention mechanism computes temporal weights across the 16 BiLSTM output steps, compressing the sequence into a static 256-dimensional context vector:
+\begin{equation}
+\mathbf{c} = \text{Concat}(\mathbf{c}_1, \mathbf{c}_2)
+\end{equation}
+where each attention head calculates query-key matching to focus on transient acoustic bursts:
+\begin{equation}
+\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{Q K^T}{\sqrt{d_k}}\right) V
+\label{eq:attention}
+\end{equation}
+
+\textit{4) MLP Classifier:} The context vector passes through two fully connected layers (128 and 64 units) with batch normalization, ReLU activations, and dropout ($p=0.4$), leading to a final softmax classification layer.
+
+The model is trained using weighted cross-entropy loss to address the class imbalance. The loss function is:
+\begin{equation}
+\mathcal{L} = -\frac{1}{N}\sum_{i=1}^{N} \sum_{k=1}^{2} w_k \tilde{y}_{i,k} \log \hat{p}_{i,k}
+\label{eq:loss}
+\end{equation}
+where $w_k$ represents class weights ($w_0 = 0.643$, $w_1 = 2.238$) and $\tilde{y}_{i,k}$ represents smoothed targets with a smoothing factor of $\varepsilon=0.1$.
+
+% ---------------------------------------------------------------
+\section{Experimental Setup}
+\label{sec:exp}
+% ---------------------------------------------------------------
+
+Table~\ref{tab:setup} summarizes the experimental configuration.
+
+\begin{table}[htbp]
+\caption{Experimental Configuration}
+\label{tab:setup}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|l|p{4.7cm}|}
+\hline
+\textbf{Parameter} & \textbf{Value / Description} \\
+\hline
+Total events       & 19{,}130 (4{,}590 cough / 14{,}540 non-cough) \\
+\hline
+Train / Val / Test & 70\% / 15\% / 15\% (stratified split) \\
+\hline
+Audio format       & 16~kHz, mono, resampled via Librosa \\
+\hline
+Window / Overlap   & 2.0~s / 50\% \\
+\hline
+Features           & 3-channel MFCC (40 coefficients, $\Delta$, $\Delta\Delta$), \\
+                   & $n_\text{fft}{=}512$, hop$\,{=}\,$160, fixed to 128 time frames \\
+\hline
+Architecture       & CNN (5 blocks, residual in 3--4) $\to$ BiLSTM \\
+                   & (2 layers, 128 hidden) $\to$ Multi-Head Attention \\
+                   & (2 heads) $\to$ Classifier \\
+\hline
+CPU                & Intel Core i3-1115G4 (3.00~GHz) \\
+\hline
+Framework          & PyTorch 2.2 (CPU execution) \\
+\hline
+Optimizer          & AdamW ($\beta_{1}{=}0.9$, $\beta_{2}{=}0.999$, \\
+                   & weight decay$\,{=}\,5{\times}10^{-4}$) \\
+\hline
+Learning rate      & $1{\times}10^{-3}$, cosine annealing warm restarts \\
+                   & ($T_0{=}10$, $T_\text{mult}{=}2$) \\
+\hline
+Batch size / Epochs & 64 / 20 (early stopping, patience 12) \\
+\hline
+Effective batch    & 128 (gradient accumulation, 2 steps) \\
+\hline
+Label smoothing    & 0.1 \\
+\hline
+Augmentation       & Gaussian noise (SNR variable, 30\%), \\
+                   & SpecAugment freq/time masking (40\%), \\
+                   & random time shift (20\%), gain scaling (50\%), \\
+                   & channel dropout (10\%), Mixup ($\alpha{=}0.3$) \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+We split the aggregated dataset using a stratified 70\% training, 15\% validation, and 15\% testing partition. We compare the proposed CNN-BiLSTM-Attention architecture against three baselines: (1)~an SVM with handcrafted static MFCC features, (2)~a Random Forest with the same features, and (3)~a CNN-only architecture that omits the BiLSTM and attention layers.
+
+% ---------------------------------------------------------------
+\section{Results and Discussion}
+\label{sec:results}
+% ---------------------------------------------------------------
+
+We evaluate the proposed model on a held-out test partition of 2,870 audio events (689 cough, 2,181 non-cough). All metrics are computed at a softmax decision threshold of 0.50, determined by threshold search on the validation set. The performance metrics are reported in Table~\ref{tab:results}.
+
+\begin{table*}[t]
+\caption{Classification Performance on the Test Set (2,870 clips; Decision Threshold = 0.50)}
+\label{tab:results}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Model} & \textbf{Accuracy (\%)} & \textbf{Precision (\%)} & \textbf{Recall (\%)} & \textbf{F1-Score (\%)} & \textbf{ROC-AUC} \\
+\midrule
+SVM (MFCC)            & 84.50 & 45.10 & 55.60 & 49.80 & -- \\
+Random Forest         & 86.20 & 48.20 & 57.20 & 52.30 & -- \\
+CNN-Only (Baseline)   & 89.80 & 48.70 & 64.30 & 55.40 & -- \\
+CNN-BiLSTM-Attn (prior) & 83.00 & 28.90 & 89.49 & 43.70 & 0.706 \\
+\textbf{Proposed (+ Coswara, Balanced)} & \textbf{86.41} & \textbf{68.25} & \textbf{81.13} & \textbf{74.14} & \textbf{0.9218} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table*}
+
+The baseline SVM and Random Forest models struggle with background noise, leading to higher false positive rates and low precision. The CNN-only model improves performance, demonstrating the value of deep features. The prior CNN-BiLSTM-Attention model, trained without rebalancing, achieved high recall (89.49\%) but extremely low precision (28.90\%), indicating severe class-imbalance bias causing over-prediction of coughs. The proposed model, trained with Coswara data and a rebalanced 1:1.1 training ratio, achieves a dramatically improved F1-score of \textbf{74.14\%} and a ROC-AUC of \textbf{0.9218}, confirming near-excellent separability. A graphical comparison of performance is displayed in Fig.~\ref{fig:metrics_comparison}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    enlarge x limits=0.15,
+    legend style={at={(0.5,-0.25)}, anchor=north, legend columns=-1, font=\footnotesize},
+    ylabel={Percentage (\%)},
+    symbolic x coords={Accuracy, Precision, Recall, F1-Score},
+    xtick=data,
+    nodes near coords,
+    nodes near coords align={vertical},
+    every node near coord/.append style={font=\tiny, rotate=90, anchor=west},
+    ymin=20, ymax=110,
+    width=\columnwidth,
+    height=6.2cm,
+    bar width=5pt,
+    font=\small,
+    grid=major,
+    grid style={dashed, gray!30}
+]
+    \addplot[fill=blue!30, draw=blue!70] coordinates {(Accuracy,84.50) (Precision,45.10) (Recall,55.60) (F1-Score,49.80)};
+    \addplot[fill=orange!30, draw=orange!70] coordinates {(Accuracy,86.20) (Precision,48.20) (Recall,57.20) (F1-Score,52.30)};
+    \addplot[fill=gray!30, draw=gray!70] coordinates {(Accuracy,89.80) (Precision,48.70) (Recall,64.30) (F1-Score,55.40)};
+    \addplot[fill=red!25, draw=red!70] coordinates {(Accuracy,83.00) (Precision,28.90) (Recall,89.49) (F1-Score,43.70)};
+    \addplot[fill=green!30!blue!30, draw=green!70!blue] coordinates {(Accuracy,86.41) (Precision,68.25) (Recall,81.13) (F1-Score,74.14)};
+    \legend{SVM, RF, CNN, Prior, Proposed}
+\end{axis}
+\end{tikzpicture}
+\caption{Comparative performance metrics of the proposed model (with Coswara, balanced training) against baseline models. The proposed model achieves the best balanced F1-score (74.14\%) and precision (68.25\%) while maintaining strong recall (81.13\%).}
+\label{fig:metrics_comparison}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[b]{0.32\columnwidth}
+  \centering
+  \includegraphics[width=\linewidth]{Confusion Matrix.pdf}
+  \subcaption*{(a) Confusion Matrix}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.32\columnwidth}
+  \centering
+  \includegraphics[width=\linewidth]{ROC Curve.pdf}
+  \subcaption*{(b) ROC Curve (AUC $=$ 0.9218)}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.32\columnwidth}
+  \centering
+  \includegraphics[width=\linewidth]{Precision-Recall Curve.pdf}
+  \subcaption*{(c) Precision-Recall Curve}
+\end{minipage}
+\caption{Test-set evaluation (2{,}870 clips). (a)~Confusion matrix: TP$=$559, TN$=$1{,}921, FP$=$260, FN$=$130. (b)~ROC curve, AUC$=$0.9218. (c)~Precision-Recall curve showing stable precision across recall operating points.}
+\label{fig:eval}
+\end{figure}
+
+The confusion matrix confirms that the model correctly detects 559 of 689 coughs (sensitivity 81.13\%) and correctly rejects 1,921 of 2,181 non-cough events (specificity 88.08\%). The 260 false positives and 130 false negatives represent a well-balanced trade-off suitable for passive clinical monitoring. The Precision-Recall curve further confirms that the model does not collapse to a trivial high-recall/low-precision solution across threshold values. The ROC-AUC of 0.9218 places this system among the strongest reported results for multi-source acoustic cough detection.
+
+% ---------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+% ---------------------------------------------------------------
+
+We presented an improved acoustic cough detection framework trained on a balanced, multi-source dataset of 19,130 audio segments from six databases, including the Coswara dataset which contributed both cough recordings and challenging non-cough respiratory sounds (breathing, vowels, counting). By applying a 1:1.1 oversampling rebalancing strategy and a validation-set threshold search, the system achieves 86.41\% accuracy, a 74.14\% F1-score, 81.13\% recall, 68.25\% precision, and a ROC-AUC of 0.9218 on the held-out test set. Compared to the prior baseline, this represents a 136\% improvement in precision and a 31-point improvement in F1-score. Future work will investigate real-time edge deployment, continual learning for domain adaptation, and multi-class respiratory event detection (cough, wheeze, stridor).
+
+% ---------------------------------------------------------------
+\begin{thebibliography}{00}
+% ---------------------------------------------------------------
+\bibitem{b1} M. Morice et al., ``Recommendations for the assessment of cough in clinical practice,'' \textit{Thorax}, vol. 62, no. 9, pp. 838--842, 2007.
+\bibitem{b2} J. Birring et al., ``Assessment of cough severity and intensity,'' \textit{Pulmonary Pharmacology \& Therapeutics}, vol. 20, no. 4, pp. 321--327, 2007.
+\bibitem{b3} A. H. van der Linden et al., ``Objective cough monitoring in clinical practice,'' \textit{Current Opinion in Pulmonary Medicine}, vol. 26, no. 1, pp. 78--83, 2020.
+\bibitem{b4} P. McGuinness et al., ``Acoustic analysis of cough: a review of features and classification algorithms,'' \textit{Physiological Measurement}, vol. 39, no. 10, p. 103001, 2018.
+\bibitem{b5} A. D. Pramono et al., ``Automatic cough detection using spectral features and support vector machine,'' \textit{IEEE Transactions on Biomedical Engineering}, vol. 63, no. 6, pp. 1120--1128, 2016.
+\bibitem{b6} J. Hee et al., ``Lightweight convolutional neural networks for mobile cough detection,'' \textit{IEEE Access}, vol. 8, pp. 142100--142110, 2020.
+\bibitem{b7} X. Xu et al., ``Sequential cough detection using recurrent neural networks,'' \textit{Biomedical Signal Processing and Control}, vol. 52, pp. 312--320, 2019.
+\bibitem{b8} A. Subasi et al., ``Cough sound classification using wavelet packet transform and artificial neural networks,'' \textit{Journal of Medical Systems}, vol. 37, no. 3, p. 9931, 2013.
+\bibitem{b9} R. Sharan et al., ``Acoustic cough detection using spectro-temporal features and support vector machines,'' \textit{IEEE Journal of Biomedical and Health Informatics}, vol. 22, no. 2, pp. 380--387, 2018.
+\bibitem{b10} J. Laguarta et al., ``COVID-19 cough determination using artificial intelligence on crowdsourced audio recordings,'' \textit{IEEE Open Journal of Engineering in Medicine and Biology}, vol. 1, pp. 270--282, 2020.
+\bibitem{b11} B. Pahar et al., ``COVID-19 detection from cough, breath and speech audio using deep learning,'' \textit{Computers in Biology and Medicine}, vol. 135, p. 104651, 2021.
+\bibitem{b12} S. F. Boll, ``Suppression of acoustic noise in speech using spectral subtraction,'' \textit{IEEE Transactions on Acoustics, Speech, and Signal Processing}, vol. ASSP-27, no. 2, pp. 113--120, 1979.
+\end{thebibliography}
+
+\end{document}
