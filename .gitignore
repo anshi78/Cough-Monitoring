@@ -50,3 +50,13 @@ yarn-error.log*
 *.sw[op]
 .DS_Store
 Thumbs.db
+
+# Helper / Data Preparation Python Scripts
+clean_retrain.py
+download_coughvid_partial.py
+extract_zip.py
+find_best_threshold.py
+fix_rebalance.py
+freesound.py
+generate_synthetic_cough.py
+
